@@ -132,6 +132,12 @@ class Note(Base):
         for t in [T['chat_cue_4'], T['chat_cue_5'], T['chat_cue_6']]:
             self.assertFalse(kc.wants_note(t), t)
 
+    def test_cue_put_into_library(self):                 # 11-21: "write it into kal" is an explicit ask; plain "write a file" is not
+        for t in [T['chat_cue_put_1'], T['chat_cue_put_2'], T['chat_cue_put_3']]:
+            self.assertTrue(kc.wants_note(t), t)
+        for t in [T['chat_cue_put_4'], T['chat_cue_put_5'], T['chat_cue_put_6']]:
+            self.assertFalse(kc.wants_note(t), t)
+
     def test_short_fact_with_cue_is_saved(self):            # the bakery case (11-18): 8 chars, no digits, used to be skipped
         out = self.learn(task=T['chat_short_fact_with_cue_is_saved_1'], tool=None)
         self.assertNotIn('skipped', out)

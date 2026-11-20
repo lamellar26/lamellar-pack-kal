@@ -89,8 +89,9 @@ def context(cfg, task):
     return ''.join(parts) if len(parts) > 1 else ''
 
 
-NOTE_HINT = ('[kal] The user asked you to keep something. Call kal_note with the user\'s own words (what they asked to keep; '
-             'if they only said "note this", the message before it). Do not add, guess or summarise. Tell the user it is saved only if '
+NOTE_HINT = ('[kal] The user asked you to keep something. Call kal_note with what they asked to keep: their own words; '
+             'if they only said "note this", the message before it; if they ask to keep your earlier answer or analysis, '
+             'that answer in full, copied as you wrote it (it is in this conversation). Do not add, guess or summarise. Tell the user it is saved only if '
              'kal_note answered "kal_note saved", and show what was saved; if it failed, say it was not saved and why.')
 OWN_HINT = ('[kal] If the user just told you something that will matter in later conversations (their preferences, '
             'decisions, plans, people, facts about them or their work), save it with kal_note in their own words, then '
@@ -205,7 +206,7 @@ NOTE = {'type': 'function', 'function': {'name': 'kal_note',
         'description': "Save something to the user's own library so later conversations can find it: (1) what the user asked "
                        "you to keep (\"note this\"); (2) on your own judgement, what the user told you that will matter "
                        "again: their preferences, decisions, plans, facts about them, their people or their work, names and "
-                       "numbers they will need. Not small talk, not your own answers or guesses, not what the library already has. "
+                       "numbers they will need. Not small talk, not your own answers or guesses (unless the user asks to keep them: then save that answer in full), not what the library already has. "
                        "Use the user's own words; never add or guess details. If you save on your own, tell the user in one line "
                        "what you kept. Returns what was really saved.",
         'parameters': {'type': 'object', 'properties': {'text': {'type': 'string', 'description': "the user's own words to keep"}},

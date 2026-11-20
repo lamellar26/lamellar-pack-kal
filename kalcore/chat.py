@@ -55,7 +55,7 @@ def tells(text):
     return False
 
 
-NOTE_CUE = re.compile(alt('note_cue') + '|'
+NOTE_CUE = re.compile(alt('note_cue') + '|(' + alt('note_put') + r').{0,8}?(' + alt('note_place') + ')|'
                       r'\b(note|jot) (this|that|it|down)\b|\b(take|make) a note\b|\bremember (this|that)\b', re.I)
 NOTED = 'kal_note saved'      # prefix of a successful kal_note result (so the after-delivery step does not save it twice)
 
