@@ -91,7 +91,8 @@ def context(cfg, task):
 
 NOTE_HINT = ('[kal] The user asked you to keep something. Call kal_note with what they asked to keep: their own words; '
              'if they only said "note this", the message before it; if they ask to keep your earlier answer or analysis, '
-             'that answer in full, copied as you wrote it (it is in this conversation). Do not add, guess or summarise. Tell the user it is saved only if '
+             'that answer in full, copied as you wrote it (it is in this conversation). Do not add, guess or summarise. Give it a short title '
+             '(what it is, in the user\'s language). Tell the user it is saved only if '
              'kal_note answered "kal_note saved", and show what was saved; if it failed, say it was not saved and why.')
 OWN_HINT = ('[kal] If the user just told you something that will matter in later conversations (their preferences, '
             'decisions, plans, people, facts about them or their work), save it with kal_note in their own words, then '
@@ -209,8 +210,10 @@ NOTE = {'type': 'function', 'function': {'name': 'kal_note',
                        "numbers they will need. Not small talk, not your own answers or guesses (unless the user asks to keep them: then save that answer in full), not what the library already has. "
                        "Use the user's own words; never add or guess details. If you save on your own, tell the user in one line "
                        "what you kept. Returns what was really saved.",
-        'parameters': {'type': 'object', 'properties': {'text': {'type': 'string', 'description': "the user's own words to keep"}},
-                       'required': ['text']}}}
+        'parameters': {'type': 'object', 'properties': {'text': {'type': 'string', 'description': "the user's own words to keep"},
+                                                        'title': {'type': 'string', 'description': "a short title in the user's language "
+                                                                  "(under 30 characters) saying what this is, so it can be found and recognised later"}},
+                       'required': ['text', 'title']}}}
 READ = {'type': 'function', 'function': {'name': 'kal_read',
         'description': 'Show the full text of one library passage by its ref (from kal_search or from the [kal] material).',
         'parameters': {'type': 'object', 'properties': {'ref': {'type': 'string'}}, 'required': ['ref']}}}
@@ -221,7 +224,10 @@ def kal_search(ctx, query, k=5):
     for lib, c in _libs(ctx['cfg']):
         hits = store.search(c, query, k=int(k or 5), min_rel=0.05)
         ctx.setdefault('kal_seen', []).extend(x['text'] for x in hits)
-        lines += [f"[{x['ref']}] (rel {x['rel']}): {x['text'][:200].replace(chr(10), ' ')}" for x in hits]
+        for x in hits:
+            t = store.title_of(c, x['ref']); body = x['text']
+            if t and body.startswith('# ' + t): body = body[len(t) + 2:]
+            lines.append(f"[{x['ref']}] (rel {x['rel']})" + (f" <{t}>" if t else '') + f": {body.strip()[:200].replace(chr(10), ' ')}")
         c.close()
     ctx['kal_searched'] = True; ctx['kal_hits'] = ctx.get('kal_hits', 0) + len(lines)
     return True, '\n'.join(lines) or 'nothing in the library matches; try other words.'
@@ -244,9 +250,20 @@ def _user_said(ctx):
     return ''.join(x.split('\n\n[kal]')[0] for x in msgs) + (ctx.get('kal_task') or '')
 
 
-def kal_note(ctx, text):
+TITLE_CAP = 60
+
+
+def _title(title, text):
+    """One-line title; if the model gave none, the first line of the note."""
+    t = re.sub(r'\s+', ' ', (title or '').strip().lstrip('#').strip())
+    if not t: t = re.sub(r'\s+', ' ', text.strip().split('\n', 1)[0].lstrip('#*').strip())
+    return t[:TITLE_CAP].strip()
+
+
+def kal_note(ctx, text, title=''):
     text = (text or '').strip()
     if not text: return False, 'kal_note: nothing to save (text is empty). Nothing was saved.'
+    title = _title(title, text)
     asked = kchat.wants_note(ctx.get('kal_task'))
     if ctx.get('kal_no_note') and not asked:
         return False, ('kal_note: not saved. You are fixing where a fact came from; saving it now would make the claim look '
@@ -259,7 +276,8 @@ def kal_note(ctx, text):
             return False, ('kal_note: not saved. On your own you may only keep what the user said, in their words; this text '
                            'is not in what the user said. Use the user\'s own words, or do not save.')
     try:
-        ref, stored = kchat.save_note(ctx['cfg'], ctx.get('session') or '', ctx.get('kal_task') or text, text,
+        body = text if text.startswith('# ') else f'# {title}\n{text}'
+        ref, stored = kchat.save_note(ctx['cfg'], ctx.get('session') or '', ctx.get('kal_task') or text, body,
                                       kind='note' if asked else 'auto')
     except Exception as e:
         return False, f'kal_note failed: {type(e).__name__}: {e}. Nothing was saved; tell the user.'

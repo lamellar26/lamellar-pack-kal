@@ -156,6 +156,15 @@ class Note(Base):
         self.assertIn(T['chat_kal_note_tool_3'], pack.context({**self.cfg, 'kal': {'chat_write': True, 'chat_rerank': False}}, T['chat_kal_note_tool_4']))
         self.assertFalse(pack.kal_note(ctx, '  ')[0])
 
+    def test_kal_note_title(self):
+        ctx = {'cfg': self.cfg, 'kal_task': T['chat_kal_note_tool_1'], 'session': 's'}
+        ok, out = pack.kal_note(ctx, 'Alpha project budget is 120k for phase one.', title='Alpha budget plan')
+        self.assertTrue(ok); self.assertIn('# Alpha budget plan', out)
+        res = pack.kal_search({'cfg': self.cfg}, 'Alpha budget')[1]
+        self.assertIn('<Alpha budget plan>', res); self.assertNotIn('# Alpha', res)
+        ok, out = pack.kal_note(ctx, 'Beta launch moves to March.\nsecond line')
+        self.assertTrue(ok); self.assertIn('# Beta launch moves to March.', out)
+
     def test_kal_note_own_choice(self):
         """0.5.0: the model may keep what the user said on its own judgement, but only the user's words."""
         cfg = {**self.cfg, 'kal': {'chat_write': True, 'chat_rerank': False}}

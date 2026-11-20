@@ -184,6 +184,15 @@ def read_ref(c, ref):
     return None
 
 
+def title_of(c, ref):
+    """Title of the source a passage belongs to: a first line '# ...' in any of its passages (kal_note writes one), else ''."""
+    r = c.execute('SELECT source_id FROM chunk WHERE ref=? AND active=1', (ref,)).fetchone()
+    if not r: return ''
+    for (t,) in c.execute('SELECT text FROM chunk WHERE source_id=? AND active=1 ORDER BY ord', (r[0],)):
+        if t.startswith('# '): return t[2:].split('\n', 1)[0].strip()
+    return ''
+
+
 def status(c):
     g = lambda sql: c.execute(sql).fetchone()[0]
     return {'files': g('SELECT count(*) FROM source WHERE active=1'), 'chunks': g('SELECT count(*) FROM chunk WHERE active=1')}
