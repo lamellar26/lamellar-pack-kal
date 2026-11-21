@@ -159,7 +159,7 @@ class Note(Base):
     def test_kal_note_title(self):
         ctx = {'cfg': self.cfg, 'kal_task': T['chat_kal_note_tool_1'], 'session': 's'}
         ok, out = pack.kal_note(ctx, 'Alpha project budget is 120k for phase one.', title='Alpha budget plan')
-        self.assertTrue(ok); self.assertIn('# Alpha budget plan', out)
+        self.assertTrue(ok); self.assertIn('# Alpha budget plan', out); self.assertNotIn('masked', out)
         res = pack.kal_search({'cfg': self.cfg}, 'Alpha budget')[1]
         self.assertIn('<Alpha budget plan>', res); self.assertNotIn('# Alpha', res)
         ok, out = pack.kal_note(ctx, 'Beta launch moves to March.\nsecond line')

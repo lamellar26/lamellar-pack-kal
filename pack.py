@@ -283,7 +283,7 @@ def kal_note(ctx, text, title=''):
         return False, f'kal_note failed: {type(e).__name__}: {e}. Nothing was saved; tell the user.'
     if not ref: return False, 'kal_note: nothing was saved (empty after masking). Tell the user.'
     ctx['kal_noted'] = True; ctx.setdefault('kal_seen', []).append(stored)
-    masked = ' (some never-remember content was masked)' if stored != text else ''
+    masked = ' (some never-remember content was masked)' if stored != body else ''
     tail = '' if asked else '\n(saved on your own choice: tell the user in one line what you kept, so they can say if they do not want it.)'
     return True, f'{kchat.NOTED} [{ref}]{masked}:\n{stored}{tail}'
 
