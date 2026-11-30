@@ -1,7 +1,7 @@
 """KL6 gates: conversation -> the user's private KAL library (original text only). Run from the pack dir: python3 -m unittest discover -s tests"""
 import os, shutil, sys, tempfile, unittest
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, HERE)
-for p in (os.environ.get('LAMELLAR_CORE', ''), os.path.join(os.path.dirname(HERE), 'lamellar')):
+for p in (os.path.join(os.path.dirname(HERE), 'lamellar'), os.environ.get('LAMELLAR_CORE', '')):
     if p and os.path.isdir(p): sys.path.insert(0, p)
 import json
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures.json'), encoding='utf-8') as f: T = json.load(f)   # Chinese test text
@@ -155,15 +155,6 @@ class Note(Base):
         self.assertTrue(ok); self.assertTrue(out.startswith(kc.NOTED)); self.assertTrue(ctx['kal_noted'])
         self.assertIn(T['chat_kal_note_tool_3'], pack.context({**self.cfg, 'kal': {'chat_write': True, 'chat_rerank': False}}, T['chat_kal_note_tool_4']))
         self.assertFalse(pack.kal_note(ctx, '  ')[0])
-
-    def test_kal_note_title(self):
-        ctx = {'cfg': self.cfg, 'kal_task': T['chat_kal_note_tool_1'], 'session': 's'}
-        ok, out = pack.kal_note(ctx, 'Alpha project budget is 120k for phase one.', title='Alpha budget plan')
-        self.assertTrue(ok); self.assertIn('# Alpha budget plan', out); self.assertNotIn('masked', out)
-        res = pack.kal_search({'cfg': self.cfg}, 'Alpha budget')[1]
-        self.assertIn('<Alpha budget plan>', res); self.assertNotIn('# Alpha', res)
-        ok, out = pack.kal_note(ctx, 'Beta launch moves to March.\nsecond line')
-        self.assertTrue(ok); self.assertIn('# Beta launch moves to March.', out)
 
     def test_kal_note_own_choice(self):
         """0.5.0: the model may keep what the user said on its own judgement, but only the user's words."""

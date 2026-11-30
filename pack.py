@@ -25,10 +25,13 @@ Notes digested by a model were removed 11-17: they added nothing over the origin
 import os, re, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path: sys.path.insert(0, HERE)
-from kalcore import store, chat as kchat
+from kalcore import store, chat as kchat, embedder as kembed
 from kalcore.words import alt
 
-DEFAULTS = {'libs': ['default'], 'max_chars': 3000, 'min_rel': 0.05, 'rel_top': 0.5, 'k': 5, 'inject': True,
+DEFAULTS = {'libs': ['default'], 'max_chars': 3000, 'min_rel': 0.05, 'rel_top': 0.5, 'min_cos': 0.38, 'rel_gap': 0.18,
+            'k': 5, 'inject': True, 'backend': 'local_rag', 'embedder': 'auto',
+            'embed_url': 'http://127.0.0.1:11436', 'embed_model': 'bge-m3',
+            'kal_api_url': 'http://127.0.0.1:8120', 'kal_api_token': '',
             'rerank_model': '', 'rerank_keep': 5, 'timeout_s': 30, 'chat_write': True, 'chat_rerank': True, 'chat_rerank_keep': 3}
 
 
@@ -64,15 +67,45 @@ def _rerank(cfg, o, task, cands, deadline):
     return keep
 
 
+def _kal_api_context(o, task):
+    """Optional intranet adapter: query Server01 kal-api (:8120 /context) directly."""
+    import json, urllib.parse, urllib.request
+    base = (o.get('kal_api_url') or 'http://127.0.0.1:8120').rstrip('/')
+    q = urllib.parse.quote((task or '')[:300])
+    url = f"{base}/context?q={q}&k={int(o.get('k', 5))}"
+    hdrs = {}
+    if o.get('kal_api_token'):
+        hdrs['X-Bot-Token'] = o['kal_api_token']
+    try:
+        req = urllib.request.Request(url, headers=hdrs)
+        with urllib.request.urlopen(req, timeout=3.0) as resp:
+            d = json.loads(resp.read().decode('utf-8'))
+    except Exception:
+        return []
+    out = []
+    for n in (d.get('nodes') or []):
+        out.append({'ref': f"kal_api:{n.get('domain','')}/{n.get('id','')}", 'text': f"{n.get('description','')}\n{n.get('body','')}", 'rel': float(n.get('rel') or 0.7), 'lib': 'kal_api'})
+    for ch in (d.get('chunks') or []):
+        out.append({'ref': f"kal_api:doc{ch.get('doc')}:{ch.get('chunk')}", 'text': ch.get('text') or '', 'rel': 0.65, 'lib': 'kal_api'})
+    return out
+
+
 def context(cfg, task):
     """The passages added to the task. Empty string if nothing is relevant."""
     o = opts(cfg); deadline = time.time() + o['timeout_s']; chunks = []
-    for lib, c in _libs(cfg):
-        found = [dict(x, lib=lib) for x in store.search(c, task, k=o['k'], min_rel=o['min_rel'], rel_top=o['rel_top'])]
-        c.close()
-        if lib.startswith('chat-') and o['chat_rerank'] and not o['rerank_model'] and found:
-            found = _rerank(cfg, {**o, 'rerank_model': cfg.get('model', ''), 'rerank_keep': o['chat_rerank_keep']}, task, found, deadline)
-        chunks += found
+    if o.get('backend') == 'kal_api':
+        chunks = _kal_api_context(o, task)
+    else:
+        emb = kembed.make_embedder(o)
+        for lib, c in _libs(cfg):
+            found = [dict(x, lib=lib) for x in store.search(
+                c, task, k=o['k'], min_rel=o['min_rel'], rel_top=o['rel_top'],
+                embedder=emb, min_cos=o['min_cos'], rel_gap=o['rel_gap'],
+            )]
+            c.close()
+            if lib.startswith('chat-') and o['chat_rerank'] and not o['rerank_model'] and found:
+                found = _rerank(cfg, {**o, 'rerank_model': cfg.get('model', ''), 'rerank_keep': o['chat_rerank_keep']}, task, found, deadline)
+            chunks += found
     chunks.sort(key=lambda x: -x['rel'])
     if o['rerank_model'] and chunks: chunks = _rerank(cfg, o, task, chunks, deadline)
     if not chunks: return ''
@@ -220,9 +253,11 @@ READ = {'type': 'function', 'function': {'name': 'kal_read',
 
 
 def kal_search(ctx, query, k=5):
+    o = opts(ctx['cfg'])
+    emb = kembed.make_embedder(o)
     lines = []
     for lib, c in _libs(ctx['cfg']):
-        hits = store.search(c, query, k=int(k or 5), min_rel=0.05)
+        hits = store.search(c, query, k=int(k or 5), min_rel=0.05, embedder=emb, min_cos=o['min_cos'], rel_gap=o['rel_gap'])
         ctx.setdefault('kal_seen', []).extend(x['text'] for x in hits)
         for x in hits:
             t = store.title_of(c, x['ref']); body = x['text']
@@ -321,11 +356,21 @@ def command(args, cfg):
     lib = flag('--lib', 'default')
     if cmd == 'add':
         if not a: print(USAGE); return 1
+        emb = kembed.make_embedder(opts(cfg))
         c = store.connect(store.lib_path(cfg, lib)); t0 = time.time()
-        st = store.add_folder(c, a[0]); s = store.status(c); c.close()
-        print(f"{lib}: {st['added']} new, {st['changed']} changed, {st['skipped']} unchanged, {st['chunks']} passages ({time.time() - t0:.1f}s). "
+        st = store.add_folder(c, a[0], embedder=emb); s = store.status(c); c.close()
+        print(f"{lib}: {st['added']} new, {st['changed']} changed, {st['skipped']} unchanged, {st['chunks']} passages ({st.get('embedded',0)} embedded via {emb.backend}, {time.time() - t0:.1f}s). "
               "searchable now.")
         if lib not in opts(cfg)['libs']: print(f'note: "{lib}" is not in kal.libs in worker.json, so it will not be used when answering.')
+        return 0
+    if cmd == 'reindex':
+        p = store.lib_path(cfg, lib)
+        if not os.path.isfile(p): print(f'{lib}: empty.'); return 1
+        emb = kembed.make_embedder(opts(cfg))
+        if not emb.available(): print('embedder unavailable (pure-CPU ollama/onnx not found)'); return 1
+        c = store.connect(p); t0 = time.time()
+        st = store.reindex(c, emb, force='--force' in a); c.close()
+        print(f"{lib}: embedded {st['embedded']}/{st['total']} active chunks via {emb.backend} ({time.time() - t0:.1f}s).")
         return 0
     if cmd == 'search':
         ok, out = kal_search({'cfg': cfg}, ' '.join(a)); print(out); return 0
@@ -337,7 +382,7 @@ def command(args, cfg):
         p = store.lib_path(cfg, lib)
         if not os.path.isfile(p): print(f'{lib}: empty. Add a folder: lamellar kal add <folder>'); return 0
         c = store.connect(p); s = store.status(c); c.close()
-        print(f"{lib}: {s['files']} files, {s['chunks']} passages")
+        print(f"{lib}: {s['files']} files, {s['chunks']} passages ({s.get('embedded',0)} embedded, {s.get('summaries',0)} summaries)")
         return 0
     if cmd == 'chats':
         for l in _chat_libs(cfg):

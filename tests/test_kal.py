@@ -1,7 +1,7 @@
 """kal pack tests. Run: python3 -m unittest discover -s tests  (from the pack dir; lamellar core must be importable)."""
 import contextlib, io, os, shutil, sys, tempfile, unittest, zipfile
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, HERE)
-for p in (os.environ.get('LAMELLAR_CORE', ''), os.path.join(os.path.dirname(HERE), 'lamellar')):
+for p in (os.path.join(os.path.dirname(HERE), 'lamellar'), os.environ.get('LAMELLAR_CORE', '')):
     if p and os.path.isdir(p): sys.path.insert(0, p)
 import json
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures.json'), encoding='utf-8') as f: T = json.load(f)   # Chinese test text
@@ -70,7 +70,16 @@ class KL2Context(Base):
 
     def test_registered_through_core(self):
         from lamellar.core import packs, tools
-        reg = packs.load({**self.cfg, 'packs': ['kal'], 'packs_dir': [os.path.dirname(HERE)]})
+        pdir = os.path.dirname(HERE)
+        tmp_pdir = None
+        if os.path.basename(HERE) != 'kal':
+            tmp_pdir = tempfile.mkdtemp()
+            os.symlink(HERE, os.path.join(tmp_pdir, 'kal'))
+            pdir = tmp_pdir
+        try:
+            reg = packs.load({**self.cfg, 'packs': ['kal'], 'packs_dir': [pdir]})
+        finally:
+            if tmp_pdir: shutil.rmtree(tmp_pdir)
         self.assertFalse(reg.errors); self.assertIn('kal', reg.commands); self.assertIn('kal_search', tools.NAMES); self.assertIn('kal_read', tools.NAMES)
 
 
@@ -83,3 +92,44 @@ class KL1Status(Base):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class KL10HybridAndUpsert(unittest.TestCase):
+    def test_upsert_doc_exclude_keys_and_hybrid_rrf(self):
+        class _FakeEmbedder:
+            model = 'fake-vec'
+            def available(self): return True
+            def embed_one(self, text):
+                t = (text or '').lower()
+                # Orthogonal toy vectors: axis 0 = shipping/customs, axis 1 = payroll/leave
+                v0 = 1.0 if any(w in t for w in ('customs', 'tariff', 'freight', 'port')) else 0.05
+                v1 = 1.0 if any(w in t for w in ('leave', 'payroll', 'vacation', 'salary')) else 0.05
+                import numpy as np
+                return np.array([v0, v1], dtype=np.float32)
+            embed = embed_one
+            def embed_batch(self, texts): return [self.embed_one(x) for x in texts]
+
+        d = tempfile.mkdtemp()
+        try:
+            c = store.connect(os.path.join(d, 'hybrid.db'))
+            emb = _FakeEmbedder()
+            r1 = store.upsert_doc(c, 'notes:doc:1', 'Shipping Memo', 'Port freight clearance guide.', ['Detail about bill of lading.'], embedder=emb)
+            self.assertEqual(r1['status'], 'inserted')
+            self.assertEqual(r1['embedded'], 2)
+            # Re-upsert updates in place without duplicating active chunks
+            r2 = store.upsert_doc(c, 'notes:doc:1', 'Shipping Memo', 'Port freight clearance updated.', ['Detail about bill of lading v2.'], embedder=emb)
+            self.assertEqual(r2['status'], 'updated')
+            self.assertEqual(store.status(c)['chunks'], 2)
+            # Semantic hit with zero lexical overlap (query='tariff' matches 'port freight' via vector)
+            hits = store.search(c, 'tariff', k=3, min_rel=0.05, min_cos=0.5, embedder=emb, layers={'summary'})
+            self.assertEqual(len(hits), 1)
+            self.assertEqual(hits[0]['doc_key'], 'notes:doc:1')
+            # exclude_keys blocks self-leakage
+            hits_ex = store.search(c, 'tariff', k=3, min_rel=0.05, min_cos=0.5, embedder=emb, exclude_keys={'notes:doc:1'}, layers={'summary'})
+            self.assertEqual(len(hits_ex), 0)
+            # Graceful FTS5-only degradation when embedder is None
+            hits_fts = store.search(c, 'freight clearance', k=3, min_rel=0.05, embedder=None, layers={'summary'})
+            self.assertEqual(len(hits_fts), 1)
+            c.close()
+        finally:
+            shutil.rmtree(d)

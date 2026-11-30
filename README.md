@@ -41,7 +41,7 @@ Each user gets a private library: `chat-<bot>-<chat>.db`. One user never sees an
 - The assistant's own words are never saved as a source.
 - Content on the never-remember list (passwords, keys, ID numbers, phone numbers, emails, amounts) is masked before storing.
 
-**When the user says "note this"** ("remember this", "take a note", or the same in Chinese)
+**When the user says "note this"** ("記底", "remember this", "take a note")
 - The model saves the user's own words with the `kal_note` tool, and the reply shows what was saved.
 - If the model does not call `kal_note`, the message is saved after the answer anyway, whatever its length. A bare "note this" also keeps the message before it.
 - If the answer says "saved" but nothing was saved, the answer is sent back to the model before the user sees it.
@@ -58,6 +58,15 @@ Each user gets a private library: `chat-<bot>-<chat>.db`. One user never sees an
 - Each candidate passage is scored by the model and kept only at 3 of 10 or above (`chat_rerank`).
 
 Markdown under `~/.lamellar/kal/<lib>/sources/` is the source of truth; `lamellar kal rebuild --lib <lib>` rebuilds the database from it. No model is called when saving.
+
+## Hybrid semantic search (optional, 0.6.0)
+
+By default **kal** uses SQLite FTS5 only and requires no external services. To also match paraphrases or cross-lingual queries install optional `numpy` and point `kal` at a local Ollama embedding model (e.g. `bge-m3` running on CPU):
+
+- Stores float32 vectors in the same SQLite database (`vec BLOB`) alongside FTS5 — still one file per library.
+- Combines FTS5 BM25 and Cosine similarity via Reciprocal Rank Fusion (RRF) with `min_cos` and `rel_gap` gates so unrelated queries still receive nothing.
+- Supports `summary` / `chunk` layers, idempotent `upsert_doc(doc_key, ...)` updates, and `exclude_keys` to prevent self-leakage when indexing derived cards.
+- If Ollama is unreachable or `embedder` is unset, `kal` falls back cleanly to pure FTS5.
 
 ## Commands
 
@@ -80,6 +89,10 @@ min_rel, rel_top  0.05, 0.5    relevance floor, and share of the best hit to kee
 rerank_model      ""           optional reranker for all libraries (one request per candidate)
 chat_write        true         conversation library on/off (false: only explicit "note this" is kept)
 chat_rerank       true         rerank conversation passages (keep >= chat_rerank_keep, default 3)
+embedder          ""           set "ollama" to enable single-file SQLite Hybrid RAG (FTS5 + Cosine RRF)
+embed_url         http://127.0.0.1:11434  local Ollama endpoint for embeddings (can be a dedicated CPU instance)
+embed_model       bge-m3       embedding model name
+min_cos, rel_gap  0.42, 0.18   cosine floor and relative gap gate for semantic hits
 ```
 
 PDF is not supported in this version.
