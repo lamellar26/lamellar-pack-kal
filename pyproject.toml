@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lamellar-pack-kal"
+dynamic = ["version"]
+description = "Knowledge Autonomous Learning (SQLite FTS5 + Hybrid RAG) plate for Lamellar."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "Apache-2.0"}
+authors = [{name = "Lamellar Authors"}]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.urls]
+Homepage = "https://github.com/lamellar26/lamellar-pack-kal"
+Source = "https://github.com/lamellar26/lamellar-pack-kal"
+
+[tool.setuptools]
+py-modules = ["pack"]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["kalcore*"]
+
+[tool.setuptools.data-files]
+"share/lamellar-pack-kal" = ["pack.json"]
+
+[tool.setuptools.dynamic]
+version = {attr = "kalcore.__version__"}
